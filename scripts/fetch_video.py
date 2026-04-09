@@ -48,6 +48,10 @@ def fetch_via_api(video_id: str, api_key: str) -> dict[str, Any] | None:
     try:
         with urllib.request.urlopen(url, timeout=30) as resp:
             data = json.loads(resp.read())
+    except urllib.error.HTTPError as e:
+        body = e.read().decode("utf-8", errors="ignore")[:400]
+        print(f"[fetch_video] API HTTP {e.code}: {body}", file=sys.stderr)
+        return None
     except Exception as e:
         print(f"[fetch_video] API call failed: {e}", file=sys.stderr)
         return None
@@ -89,27 +93,41 @@ def fetch_via_api(video_id: str, api_key: str) -> dict[str, Any] | None:
 
 
 def fetch_via_ytdlp(video_id: str) -> dict[str, Any] | None:
+    # Retry with two player clients: the default web client can get
+    # bot-challenged; the android/ios clients often succeed instead.
+    attempts = [
+        ["yt-dlp", "-j", "--no-warnings", "--skip-download",
+         f"https://www.youtube.com/watch?v={video_id}"],
+        ["yt-dlp", "-j", "--no-warnings", "--skip-download",
+         "--extractor-args", "youtube:player_client=android",
+         f"https://www.youtube.com/watch?v={video_id}"],
+        ["yt-dlp", "-j", "--no-warnings", "--skip-download",
+         "--extractor-args", "youtube:player_client=ios",
+         f"https://www.youtube.com/watch?v={video_id}"],
+    ]
+    last_err = ""
+    for cmd in attempts:
+        try:
+            out = subprocess.run(
+                cmd, capture_output=True, text=True, timeout=60, check=True,
+            )
+            break
+        except FileNotFoundError:
+            print("[fetch_video] yt-dlp not installed", file=sys.stderr)
+            return None
+        except subprocess.CalledProcessError as e:
+            last_err = e.stderr
+            continue
+    else:
+        print(f"[fetch_video] yt-dlp failed after retries: {last_err}",
+              file=sys.stderr)
+        return None
     try:
-        out = subprocess.run(
-            [
-                "yt-dlp",
-                "-j",
-                "--no-warnings",
-                "--skip-download",
-                f"https://www.youtube.com/watch?v={video_id}",
-            ],
-            capture_output=True,
-            text=True,
-            timeout=60,
-            check=True,
-        )
-    except FileNotFoundError:
-        print("[fetch_video] yt-dlp not installed", file=sys.stderr)
+        raw = json.loads(out.stdout)
+    except json.JSONDecodeError as e:
+        print(f"[fetch_video] yt-dlp returned invalid JSON: {e}",
+              file=sys.stderr)
         return None
-    except subprocess.CalledProcessError as e:
-        print(f"[fetch_video] yt-dlp failed: {e.stderr}", file=sys.stderr)
-        return None
-    raw = json.loads(out.stdout)
     return {
         "source": "yt_dlp",
         "video_id": video_id,

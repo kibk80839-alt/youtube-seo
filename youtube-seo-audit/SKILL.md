@@ -166,21 +166,32 @@ other weights rescale proportionally — the report flags this explicitly.
 Each recommendation includes estimated impact and the Studio metric to
 watch after implementation.
 
-## DataForSEO / MCP Integration (Optional)
+## Data Sources Policy
 
-If `seo-dataforseo` MCP is available, run:
-- `serp_youtube_organic_live_advanced` for the channel's top 10 target
-  keywords (competitive position, SERP features)
-- `keywords_for_youtube` for cluster validation
-- `dataforseo_labs_youtube_relevant_pages` for related content discovery
+**First-party only.** YouTube Data API v3, YouTube Studio CSV exports
+(user-provided), yt-dlp, YouTube suggest API, WebFetch on youtube.com,
+and the local helper scripts in `scripts/`. Do NOT pull data from
+SocialBlade, VidIQ, TubeBuddy, NoxInfluencer, HypeAuditor, or similar
+third parties — they rate-limit and error, which blocks the audit.
+
+The `seo-dataforseo` MCP is OPTIONAL. If it is installed AND returns
+data cleanly, it may supplement SERP position checks. On any error,
+skip it silently and continue with native sources — do not retry.
 
 ## Error Handling
 
+Core principle: degrade gracefully, score what you can, flag what
+you can't, never fabricate Tier 1 numbers.
+
 | Scenario | Action |
 |----------|--------|
-| Channel URL not resolvable | Ask for exact `youtube.com/@handle` URL |
+| Channel URL not resolvable | Try `@handle`, `/channel/UC...`, and `/c/name` forms; if all fail, ask user for the canonical URL |
 | Fewer than 5 videos published | Skip metadata aggregation; focus on setup + strategy |
-| YouTube page scraping blocked | Ask for Studio CSV + API key |
-| No Studio CSV provided | Retention and CTR analysis skipped; flag explicitly in the report |
+| API key missing or quota exhausted | Fall back to `yt-dlp --flat-playlist -J` for channel crawl; `tags` and `topicDetails` will be missing — note in report |
+| WebFetch blocked on a page | Retry once with the `/channel/UC...` canonical form; if still blocked, skip that section and flag |
+| Any optional tool (DataForSEO etc.) errors | Skip it, continue, do not retry — the audit must not depend on optional tools |
+| yt-dlp transcript fetch fails | Retry with `--sub-lang en.*,a.en`; on second failure, skip transcript-dependent analysis for that video |
+| No Studio CSV provided | Retention and CTR analysis skipped; rescale scoring weights and flag explicitly in the executive summary |
 | Mixed-language channel | Segment metadata analysis per language before aggregation |
 | MFK channel | Skip comment/engagement analysis (disabled); emphasize thumbnail + playlist |
+| Partial sub-skill failure | Continue the audit with remaining sub-skills; list failed sections at the bottom of the report with their error codes |

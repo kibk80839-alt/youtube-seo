@@ -28,16 +28,26 @@ imitation. Find what works, understand why, and apply the mechanism
 ### 1. Identify competitors
 
 If the user provides a competitor list → use it and add 1-2 mid-tier
-comparables. Otherwise derive:
+comparables. Otherwise derive competitors using **only first-party
+sources** (no third-party analytics tools — they rate-limit or error):
 
-- **From target keywords**: fetch top 20 YouTube SERP results for the
-  user's 3-5 primary keywords. Cluster by channel. Pick the 5 channels
-  that appear most often in the top 20.
-- **From the user's channel**: check suggested-channels scraping and
-  co-view graph (channels whose videos appear in the suggested sidebar
-  on the user's videos).
+- **From target keywords (preferred)**: call the YouTube Data API
+  `search.list?part=snippet&type=video&order=viewCount&q={keyword}` for
+  the user's 3-5 primary keywords. Cluster the results by `channelId`
+  and pick the 5 channels that appear most often in the top 20.
+- **API-less fallback**: `yt-dlp "ytsearch20:{keyword}" --flat-playlist
+  -J` returns the same ranked list with channel IDs — no API key, no
+  scraping.
+- **From the user's channel**: read the `relatedPlaylists` +
+  `featuredChannelsUrls` (brandingSettings) via the API. As a secondary
+  signal, pull the top 10 videos' descriptions via `fetch_channel.py`
+  and extract `@handle` / channel-URL mentions.
 - **Tier balance**: include 1-2 channels 5-10× the user's subscriber
   size (aspiration) and 2-3 within 2-5× (comparable).
+
+If all of the above fail or the API quota is exhausted, **ask the user
+for 3-5 competitor channel URLs directly** rather than falling back to
+third-party scrapers.
 
 ### 2. Collect per-competitor data
 
@@ -237,6 +247,8 @@ Testable hypotheses derived from patterns, e.g.:
 |----------|--------|
 | User has no clear competitors | Derive from top 3 target keywords instead |
 | Mega-channel competitor only (>10M subs) | Note that tactics may not scale down; include a mid-tier comparable too |
-| Scraping rate-limited | Ask user for a competitor list or CSV from VidIQ/SocialBlade |
-| yt-dlp transcript fails | Fall back to manual caption scrape or skip hook analysis with a note |
-| No API key | Use WebFetch + yt-dlp only; some fields (tags, topicDetails) will be unavailable |
+| API quota exhausted | Switch to yt-dlp `ytsearch20:` mode; if still failing, ask user for a 3-5 channel URL list directly — do NOT use third-party scrapers |
+| yt-dlp transcript fails | Retry with `--sub-lang en.*,a.en` (auto-caption fallback); if still failing, skip hook analysis with a note — do not guess |
+| Channel private or has hidden subs | Analyze only public signals; label subscriber-dependent sections "unknown" |
+| No API key | Use yt-dlp only; `tags`, `topicDetails`, `channelKeywords` unavailable — note gaps in the report rather than fabricating |
+| WebFetch returns empty (bot detection) | Retry with the canonical `/channel/UC...` URL (more bot-friendly than `/@handle`); if still empty, ask user for channel description paste |

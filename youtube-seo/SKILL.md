@@ -176,20 +176,26 @@ surface matters most for the user's goal before optimizing.
 
 ## Data Sources
 
-Always try in this priority order and degrade gracefully:
+**First-party only.** These skills deliberately avoid third-party
+analytics tools (VidIQ, TubeBuddy, Ahrefs, SocialBlade, NoxInfluencer,
+HypeAuditor, etc.) — they rate-limit, change their HTML, or return
+errors. Every source below is an official Google/YouTube endpoint, a
+local CLI, or data the user provides directly.
+
+Priority order (degrade gracefully from top to bottom):
 
 | Source | Use | How |
 |--------|-----|-----|
-| **YouTube Data API v3** | Full snippet, tags, statistics, topicDetails, contentDetails, playerCaptions, commentThreads, search, channels, playlistItems | `YOUTUBE_API_KEY` env var + `scripts/fetch_video.py` |
+| **YouTube Data API v3** | Full snippet, tags, statistics, topicDetails, contentDetails, playerCaptions, commentThreads, search, channels, playlistItems | `YOUTUBE_API_KEY` env var + `scripts/fetch_video.py` / `scripts/fetch_channel.py` |
 | **YouTube Studio CSV exports** (user-provided) | Real CTR, APV, retention curves, traffic sources, audience, impressions — the only source for Tier 1 signals | Ask user to export from Studio → Analytics → Advanced Mode → download CSV |
-| **yt-dlp** | Full metadata, automatic captions, manual captions, chapters, transcript | `yt-dlp --write-auto-sub --write-sub --skip-download --dump-json URL` |
-| **seo-dataforseo MCP** | YouTube SERP positions, keyword volume, related terms | `serp_youtube_organic_live_advanced`, `keywords_for_youtube` |
-| **Google Trends** (WebFetch) | Trending vs evergreen, seasonality, breakout topics | `trends.google.com/trends/api/...` |
-| **WebFetch on watch/channel page** | Public title, view/like counts, upload date, visible description (partial) | Last-resort; no tags, no retention |
-| **Playwright** (if available) | Rendered DOM, scrollable description, community tab posts | `scripts/render_page.py` |
+| **yt-dlp** | Full metadata, auto + manual captions, chapters, transcript, audio extract, `ytsearch:` SERP, channel playlists — works without an API key | `yt-dlp --dump-json --skip-download URL`, `yt-dlp "ytsearch50:query" --flat-playlist -J` |
+| **YouTube suggest API** | Keyword expansion (no key, no rate limit in practice) | `suggestqueries.google.com/complete/search?client=firefox&ds=yt&q={seed}` |
+| **Google Trends** (WebFetch) | Trending vs evergreen, seasonality, breakout topics | `trends.google.com/trends/api/explore...` |
+| **WebFetch on watch / channel / results page** | Public title, view/like counts, upload date, visible description, SERP results — last resort, structure can change | `youtube.com/results?search_query=...`, `youtube.com/@handle` |
 | **Whisper** (local or API) | Transcript fallback when captions unavailable | `whisper --model base --language en` |
 | **OpenCV + CLIP** | Face detection, emotion, thumbnail-similarity vs SERP | `scripts/analyze_thumbnail.py` |
 | **FFmpeg / loudnorm** | Audio loudness (LUFS), true peak, loudness range | `ffmpeg -i IN -af loudnorm=print_format=json -f null -` |
+| **seo-dataforseo MCP** *(OPTIONAL — only if explicitly available and not erroring)* | Extra YouTube SERP positions and volume estimates | `serp_youtube_organic_live_advanced`, `keywords_for_youtube` — skip on any error, do not retry |
 
 ### Data Source Matrix (what you need for what)
 
@@ -236,11 +242,20 @@ content); if <0.7x median, recommend structural change.
 
 ## Error Handling
 
+Fail loud, degrade gracefully, never fabricate. If a third-party tool
+(DataForSEO MCP, any scraper, or an optional service) errors, **skip
+it and continue with native sources** — do not retry, do not block
+the run.
+
 | Scenario | Action |
 |----------|--------|
 | Video private/unlisted | Ask user to make unlisted-shareable or paste raw metadata + Studio CSV |
-| No API key and scraping blocked | Ask user for a Studio CSV + title/description/tags paste |
+| No API key AND WebFetch blocked | Fall back to yt-dlp (`--dump-json`, `ytsearch:`); if still failing, ask user for a metadata paste — never fabricate tags/views |
+| DataForSEO MCP or any optional tool errors | Log it, skip that source, continue with YouTube Data API + yt-dlp |
+| yt-dlp fails on a single video | Retry once with `--extractor-args "youtube:player_client=web"`; on second failure, skip that video and note it |
+| API quota exhausted | Switch to yt-dlp + suggest API; report which checks are degraded |
 | Age-restricted / region-blocked | Note limitation; analyze what is accessible |
 | Channel <10 videos | Focus on channel setup, keyword research, and format selection — not ranking diagnosis |
 | Studio CSV not provided but user asks for retention diagnosis | Explicitly refuse to guess; ask for the export |
 | MFK channel | Skip engagement/comment analysis (disabled); focus on thumbnail, title, playlist binge |
+| User asks for SocialBlade/VidIQ/TubeBuddy/Ahrefs data | Explain these are not used (rate-limit / error-prone); offer the native equivalent (API + yt-dlp) instead |

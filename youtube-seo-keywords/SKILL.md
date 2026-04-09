@@ -23,12 +23,20 @@ allowed-tools:
    a channel URL is provided, extract 5-10 seed topics from:
    - The channel's top 25 videos by views (title + description entities)
    - The channel's topic IDs from `channels.list?part=topicDetails`
-2. **Expand** the seed set to 100-300 candidate keywords from:
-   - YouTube suggest (`suggestqueries.google.com/complete/search?ds=yt`)
-   - YouTube SERP "People also searched for" (if visible)
-   - Related searches on Google for the same seed
-   - DataForSEO MCP `keywords_for_youtube` (preferred)
-   - VidIQ/TubeBuddy CSV exports (if user provides)
+2. **Expand** the seed set to 100-300 candidate keywords from
+   **first-party sources only** (third-party tools like VidIQ,
+   TubeBuddy, Ahrefs, and SocialBlade rate-limit and generate errors —
+   avoid them):
+   - YouTube suggest API (`https://suggestqueries.google.com/complete/
+     search?client=firefox&ds=yt&q={seed}`) — no key, returns JSON,
+     iterate by appending `a`-`z` to the seed for long-tail expansion
+   - YouTube Data API `search.list?part=snippet&q={seed}&type=video`
+     — surface the top 50 ranking titles and mine their titles/tags
+     for co-occurring terms
+   - yt-dlp `ytsearch50:{seed}` as an API-less equivalent
+   - Google autocomplete (`suggestqueries.google.com/complete/search?
+     client=firefox&q={seed}`) for parent-topic discovery
+   - User-provided seed list or topic outline
 3. **Classify intent** for each keyword:
    - **Informational** ("what is ...", "how does ... work")
    - **Tutorial** ("how to ...", "... tutorial", "step by step")
@@ -74,9 +82,15 @@ opportunity = (0.30 * log(volume + 1)) +
               (0.05 * session_chain_bonus)
 ```
 
-- `volume`: YouTube monthly searches (estimated — YouTube doesn't expose
-  this directly; use DataForSEO or proxy via Google volume × 0.3-0.5
-  depending on niche)
+- `volume`: YouTube monthly searches (estimated — YouTube doesn't
+  expose this directly). Use one of these native-only proxies, in
+  order: (a) YouTube suggest rank depth (keywords that appear at
+  position 1-3 across `a`-`z` expansions = high demand); (b) total
+  result count from `search.list?q={kw}&type=video` + median views of
+  the top 10 as a demand proxy; (c) Google Trends relative interest
+  via WebFetch on `trends.google.com/trends/api/explore`. Never
+  fabricate a volume number — label it "low/med/high" when the only
+  evidence is ordinal
 - `difficulty` (0-100): derived from competition analysis —
   ```
   difficulty = (0.35 * normalize(median_subs)) +
@@ -97,18 +111,26 @@ opportunity = (0.30 * log(volume + 1)) +
 Weights can be adjusted if the user explicitly wants low-competition or
 high-volume bias.
 
-## Data Sources (priority order)
+## Data Sources (priority order — first-party only)
 
-1. **DataForSEO MCP** (`seo-dataforseo`):
-   - `keywords_for_youtube`
-   - `serp_youtube_organic_live_advanced`
-   - `google_trends_explore_live`
-2. **YouTube suggest API**:
+1. **YouTube suggest API** (no key, no rate limits in practice):
    `https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&q={seed}`
-3. **YouTube SERP scrape** via WebFetch for competition analysis
-4. **Google Trends** for seasonality
-5. **VidIQ / TubeBuddy / Ahrefs CSV** (user-provided)
-6. **User-provided seed list**
+   — iterate `{seed}{a..z}` for long-tail expansion
+2. **YouTube Data API v3** (`search.list`, `videos.list`,
+   `channels.list`) via `YOUTUBE_API_KEY` for ranked results, titles,
+   tags, topicDetails
+3. **yt-dlp `ytsearch50:{query}`** as an API-less equivalent when no
+   key is set or quota is exhausted
+4. **Google Trends** (public WebFetch on `trends.google.com`) for
+   seasonality and relative interest
+5. **WebFetch on `youtube.com/results?search_query=...`** for
+   competition analysis when the API is unavailable
+6. **User-provided seed list or outline**
+
+> Third-party analytics (VidIQ, TubeBuddy, Ahrefs, SocialBlade,
+> NoxInfluencer) are intentionally excluded — they rate-limit or
+> error. If the user volunteers a CSV from one of these, it is OK to
+> read it, but never instruct the user to go acquire one.
 
 ## Output
 
@@ -178,7 +200,9 @@ user can plan 4-6 weeks ahead of each peak.
 
 | Scenario | Action |
 |----------|--------|
-| No MCP and scraping blocked | Ask for a VidIQ/TubeBuddy/Ahrefs CSV |
-| Niche too narrow (no volume data) | Pivot to broader parent topic, report the gap |
+| No API key AND WebFetch blocked | Fall back to yt-dlp `ytsearch50:` + suggest API (both key-less); if still failing, ask the user for 5-10 seed keywords directly |
+| API quota exhausted mid-run | Cache partial results, switch remaining expansion to yt-dlp + suggest API, continue |
+| Niche too narrow (no volume data) | Pivot to broader parent topic, report the gap, score as "low demand, qualitative only" |
 | Brand/product name with no search volume | Research category terms and comparison keywords instead |
 | Trending keyword with <2 weeks of data | Flag as unstable; suggest pairing with an evergreen pillar |
+| Google Trends returns empty | Skip seasonality classification for that keyword — do not guess the curve |

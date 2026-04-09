@@ -117,22 +117,36 @@ user-invokable via `/youtube-seo`, `/youtube-seo-audit`, etc.
 
 ## Data Source Priority
 
+**First-party only.** These skills deliberately avoid third-party
+analytics tools (VidIQ, TubeBuddy, Ahrefs, SocialBlade, NoxInfluencer,
+HypeAuditor, etc.) — they rate-limit, change their HTML, and generate
+errors that block runs. Every source below is an official
+Google/YouTube endpoint, a local CLI, or data the user provides
+directly.
+
 Skills try in this order and degrade gracefully:
 
 1. **YouTube Data API v3** (`YOUTUBE_API_KEY`) — full snippet, tags,
    statistics, topicDetails, contentDetails, captions metadata
-2. **YouTube Studio CSV exports** (user-provided) — the only source for
-   Tier 1 signals (real CTR, APV, retention curves, traffic sources)
-3. **`yt-dlp`** — metadata, chapters, captions, transcript, audio extract
-4. **`seo-dataforseo` MCP** — live YouTube SERP, keyword volume, Google
-   Trends
-5. **`WebFetch`** — public watch/channel pages (last resort, limited)
-6. **Whisper** — transcript fallback when captions unavailable
-7. **FFmpeg** — audio loudness (LUFS, true peak, LRA)
-8. **OpenCV + CLIP** — thumbnail computer vision and SERP similarity
+2. **YouTube Studio CSV exports** (user-provided) — the only source
+   for Tier 1 signals (real CTR, APV, retention curves, traffic
+   sources)
+3. **`yt-dlp`** — metadata, chapters, captions, transcript, audio
+   extract, and `ytsearch:` SERP (API-less equivalent)
+4. **YouTube suggest API** — keyword expansion, no key required
+5. **`WebFetch`** — public watch / channel / search-results pages
+   (last resort)
+6. **Google Trends** (WebFetch) — seasonality and relative interest
+7. **Whisper** — transcript fallback when captions unavailable
+8. **FFmpeg** — audio loudness (LUFS, true peak, LRA)
+9. **OpenCV + CLIP** — thumbnail computer vision and SERP similarity
+10. **`seo-dataforseo` MCP** *(OPTIONAL)* — extra SERP / volume data,
+    used only if already installed and not erroring; any failure is
+    silently skipped
 
-If critical data for a Tier 1 signal (retention, real CTR) is missing,
-skills will ASK for it rather than guess.
+If critical data for a Tier 1 signal (retention, real CTR) is
+missing, skills will ASK for it rather than guess. If an optional
+tool errors, skills continue with native sources instead of blocking.
 
 ## Advanced Ranking Model
 

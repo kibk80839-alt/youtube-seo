@@ -164,6 +164,55 @@ def top_videos(channel_id: str, api_key: str, max_items: int) -> list[str]:
         ]
 
 
+def fetch_via_ytdlp_fallback(target: str, recent: int) -> dict[str, Any] | None:
+    """Key-less fallback via yt-dlp flat playlist extraction.
+
+    Returns a minimal channel blob — no tags / topicDetails / per-video
+    stats (yt-dlp --flat-playlist doesn't fetch them), but enough for a
+    metadata-only audit.
+    """
+    try:
+        out = subprocess.run(
+            ["yt-dlp", "--flat-playlist", "-J",
+             "--playlist-items", f"1-{max(recent, 1)}", target],
+            capture_output=True, text=True, timeout=120, check=True,
+        )
+    except FileNotFoundError:
+        print("[fetch_channel] yt-dlp not installed", file=sys.stderr)
+        return None
+    except subprocess.CalledProcessError as e:
+        print(f"[fetch_channel] yt-dlp fallback failed: {e.stderr[:400]}",
+              file=sys.stderr)
+        return None
+    try:
+        raw = json.loads(out.stdout)
+    except json.JSONDecodeError as e:
+        print(f"[fetch_channel] yt-dlp returned invalid JSON: {e}",
+              file=sys.stderr)
+        return None
+    entries = raw.get("entries", []) or []
+    return {
+        "channel": {
+            "channel_id": raw.get("channel_id") or raw.get("uploader_id"),
+            "title": raw.get("channel") or raw.get("uploader") or raw.get("title"),
+            "handle": raw.get("uploader_id"),
+            "description": raw.get("description"),
+            "source": "yt_dlp_flat",
+        },
+        "recent": [
+            {
+                "video_id": e.get("id"),
+                "title": e.get("title"),
+                "duration_sec": e.get("duration"),
+                "view_count": e.get("view_count"),
+            }
+            for e in entries if e.get("id")
+        ],
+        "top": [],
+        "degraded": "yt-dlp fallback: tags, topicDetails, per-video like/comment counts unavailable",
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("target")
@@ -173,28 +222,44 @@ def main() -> int:
 
     api_key = os.environ.get("YOUTUBE_API_KEY")
     if not api_key:
-        print(json.dumps({"error": "YOUTUBE_API_KEY not set"}))
-        return 1
+        # Key-less path: yt-dlp flat playlist
+        data = fetch_via_ytdlp_fallback(args.target, args.recent)
+        if data is None:
+            print(json.dumps({"error": "YOUTUBE_API_KEY not set and yt-dlp fallback failed"}))
+            return 1
+        json.dump(data, sys.stdout, indent=2, ensure_ascii=False)
+        print()
+        return 0
 
-    cid = resolve_channel_id(args.target, api_key)
-    if not cid:
-        print(json.dumps({"error": "Could not resolve channel id", "target": args.target}))
-        return 1
+    try:
+        cid = resolve_channel_id(args.target, api_key)
+        if not cid:
+            raise RuntimeError("Could not resolve channel id")
 
-    details = channel_details(cid, api_key)
-    if not details:
-        print(json.dumps({"error": "Channel not found", "channel_id": cid}))
-        return 1
+        details = channel_details(cid, api_key)
+        if not details:
+            raise RuntimeError(f"Channel not found: {cid}")
 
-    recent_items = playlist_items(details["uploads_playlist_id"], api_key, args.recent)
-    recent_ids = [r["video_id"] for r in recent_items if r["video_id"]]
-    recent_stats = video_stats_batch(recent_ids, api_key)
-    for r in recent_items:
-        r.update(recent_stats.get(r["video_id"], {}))
+        recent_items = playlist_items(details["uploads_playlist_id"], api_key, args.recent)
+        recent_ids = [r["video_id"] for r in recent_items if r["video_id"]]
+        recent_stats = video_stats_batch(recent_ids, api_key)
+        for r in recent_items:
+            r.update(recent_stats.get(r["video_id"], {}))
 
-    top_ids = top_videos(cid, api_key, args.top)
-    top_stats = video_stats_batch(top_ids, api_key)
-    top_list = [{"video_id": vid, **top_stats[vid]} for vid in top_ids if vid in top_stats]
+        top_ids = top_videos(cid, api_key, args.top)
+        top_stats = video_stats_batch(top_ids, api_key)
+        top_list = [{"video_id": vid, **top_stats[vid]} for vid in top_ids if vid in top_stats]
+    except Exception as e:
+        # API path broke (quota / network / 403) — degrade to yt-dlp.
+        print(f"[fetch_channel] API path failed, falling back to yt-dlp: {e}",
+              file=sys.stderr)
+        data = fetch_via_ytdlp_fallback(args.target, args.recent)
+        if data is None:
+            print(json.dumps({"error": f"API and yt-dlp both failed: {e}"}))
+            return 1
+        json.dump(data, sys.stdout, indent=2, ensure_ascii=False)
+        print()
+        return 0
 
     json.dump(
         {"channel": details, "recent": recent_items, "top": top_list},
