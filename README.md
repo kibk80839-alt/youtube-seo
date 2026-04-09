@@ -1,8 +1,72 @@
 # YouTube SEO Skills (Advanced)
 
-Skill suite for YouTube SEO analysis, optimization, and strategy. Models
-YouTube's modern recommender system (session watch time / Reinforce /
-persona matching), not just keyword match.
+Skill suite for [Claude Code](https://claude.com/claude-code) that covers
+YouTube SEO analysis, optimization, and strategy. Models YouTube's modern
+recommender system (session watch time / Reinforce / persona matching),
+not just keyword match.
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![Claude Code](https://img.shields.io/badge/Claude%20Code-compatible-7856ff)](https://claude.com/claude-code)
+
+## Quick Install
+
+**One-liner (global — recommended):**
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/deeployCO/youtube-seo-skills/main/install.sh | bash
+```
+
+**Project-local (only this project):**
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/deeployCO/youtube-seo-skills/main/install.sh | bash -s -- --local
+```
+
+**Pin to a specific release:**
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/deeployCO/youtube-seo-skills/main/install.sh | bash -s -- --ref v0.1.0
+```
+
+Then in any Claude Code session:
+
+```
+/youtube-seo-audit       https://youtube.com/@yourhandle
+/youtube-seo-video       https://youtube.com/watch?v=VIDEO_ID
+/youtube-seo-optimize    https://youtube.com/watch?v=VIDEO_ID
+/youtube-seo-keywords    "your niche"
+/youtube-seo-thumbnail   thumbnail.jpg
+/youtube-seo-competitor  https://youtube.com/@competitor
+```
+
+## Workflow
+
+```mermaid
+flowchart LR
+    A["youtube-seo<br/>orchestrator"] --> B["youtube-seo-audit<br/>full channel audit"]
+    A --> C["youtube-seo-video<br/>single video diagnosis"]
+    A --> D["youtube-seo-optimize<br/>metadata generation"]
+    A --> E["youtube-seo-keywords<br/>research & clusters"]
+    A --> F["youtube-seo-thumbnail<br/>CTR review"]
+    A --> G["youtube-seo-channel<br/>branding & authority"]
+    A --> H["youtube-seo-competitor<br/>pattern extraction"]
+
+    B --> C
+    B --> F
+    B --> G
+    B --> E
+    B --> H
+
+    E --> D
+    H --> E
+    C --> D
+    D --> F
+```
+
+**New video launch** → `keywords` → `optimize` → `thumbnail`
+**Underperforming video** → `video` (with Studio CSV) → `optimize`
+**Channel overhaul** → `audit` (orchestrates the rest)
+**Strategic planning** → `competitor` → `keywords` → content calendar
 
 ## Skills
 
@@ -29,18 +93,22 @@ persona matching), not just keyword match.
 
 External binary dependencies: `ffmpeg`, `yt-dlp`.
 
-## Install
+## Manual Install (alternative to the one-liner)
 
 ```bash
-# Install helper script dependencies
-pip install -r /Users/andrespineda/Documents/Claude_Code/SEO/YoutubeSEO/scripts/requirements.txt
-brew install ffmpeg yt-dlp
+# Clone the repo
+git clone https://github.com/deeployCO/youtube-seo-skills.git
+cd youtube-seo-skills
 
 # Copy skills into your global skill folder
-cp -r /Users/andrespineda/Documents/Claude_Code/SEO/YoutubeSEO/youtube-seo* ~/.claude/skills/
-cp -r /Users/andrespineda/Documents/Claude_Code/SEO/YoutubeSEO/scripts ~/.claude/skills/youtube-seo/
+cp -r youtube-seo* ~/.claude/skills/
+cp -r scripts ~/.claude/skills/youtube-seo/
 
-# Optional: set API key for full tag/stats/topicDetails coverage
+# (Optional) Helper script dependencies for advanced analysis
+pip install -r scripts/requirements.txt
+brew install ffmpeg yt-dlp     # macOS
+
+# (Optional) API key for full tag/stats/topicDetails coverage
 export YOUTUBE_API_KEY="your-key-here"
 ```
 
