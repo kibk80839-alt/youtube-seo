@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.env
+
+# OS / editor
+.DS_Store
+.vscode/
+.idea/
+*.swp
+
+# Local test artifacts
+/tmp/
+*.vtt
+*.srt
+*.m4a
+*.mp4
+serp_grid/
+thumb_previews/
+
+# Claude local
+.claude/
